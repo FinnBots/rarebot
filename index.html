@@ -1416,7 +1416,10 @@ function stepGame(s, dtMs){
 const tier = p => p >= 67 ? '\u{1F7EA}' : p >= 34 ? '\u{1F7E6}' : p >= 1 ? '\u{1F7E9}' : '⬛';
 function shareResult(s){
   const marks = s.picks.map(x => tier(x.p)).join('');
-  return { lines:[ 'Rare answers, '+s.picks.filter(x => x.p).length+' of '+PROMPTS, marks, String(s.score)+' rarity points' ] };
+  const best = s.picks.reduce((m, x) => Math.max(m, x.p | 0), 0);   /* the rarest answer's NUMBER — its name stays secret till tomorrow */
+  const lines = [ 'Rare answers, '+s.picks.filter(x => x.p).length+' of '+PROMPTS, marks, String(s.score)+' rarity points' ];
+  if (best > 0) lines.push('Rarest answer: '+best+'/100');
+  return { lines };
 }
 const shareSecrets = s => s.rounds.flatMap(R => R.ans.map(a => a.n));
 

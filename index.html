@@ -1345,12 +1345,23 @@ function prep(C){
   for (const a of ans) a.keys = a.keys.filter(k => k===a.own || owners.get(k)===1);
   return { id:C[0], prompt:C[1], ans };
 }
-function newRun(dayKey){
-  /* the ONLY Math.random draw of a run: it picks a practice day */
+/* PRACTICE never shows today's daily prompts (18 Dec, RAREBOT UNLIMITED: a practice run straight after the daily — or
+   before it — must not hand over the day's answers). It draws PROMPTS categories from every category NOT in today's
+   (UTC) daily set, shuffled by the run's seed, so each practice run is a fresh mix and practice never runs out. */
+function utcKey(){ return new Date().toISOString().slice(0, 10); }
+function practiceIds(seed, today){
+  const ban = new Set(BANK.days[dayIndex(today || utcKey())] || []);
+  const pool = BANK.cats.map(c => c[0]).filter(id => !ban.has(id));
+  let x = (seed >>> 0) || 1; const rnd = () => { x ^= x << 13; x >>>= 0; x ^= x >>> 17; x ^= x << 5; x >>>= 0; return x / 4294967296; };
+  for (let i = pool.length - 1; i > 0; i--){ const j = Math.floor(rnd() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
+  return pool.slice(0, PROMPTS);
+}
+function newRun(dayKey, today){
+  /* the ONLY Math.random draw of a run: it seeds a practice mix */
   const seed=Math.floor(Math.random()*4294967296)>>>0;
   const key = dayKey || todayKey();
-  const day = key ? dayIndex(key) : seed % (BANK.days.length || 1);
-  const ids = BANK.days[day] || BANK.cats.slice(0, PROMPTS).map(c => c[0]);
+  const day = key ? dayIndex(key) : -1;
+  const ids = key ? (BANK.days[day] || BANK.cats.slice(0, PROMPTS).map(c => c[0])) : practiceIds(seed, today);
   const rounds = ids.map(catById).filter(Boolean).map(prep);
   return { phase:'play', beat:'', beatT:0, day, seed, rounds, r:0, picks:[], wrong:0, clock:ROUND_MS,
     timeMs:0, score:0, won:false, msg:'', msgT:0, last:null, lives:1 };
@@ -1426,7 +1437,7 @@ const shareSecrets = s => s.rounds.flatMap(R => R.ans.map(a => a.n));
 /* ---- headless export for the gates (skip DOM under Node) ------------------ */
 const HEADLESS = (typeof document === 'undefined');
 if(HEADLESS){
-  module.exports = { CFG, RUN, PROMPTS, ROUND_MS, REVEAL_MS, END_MS, MAX_PTS, WIN_PTS, EPOCH, BANK,
+  module.exports = { practiceIds, utcKey, CFG, RUN, PROMPTS, ROUND_MS, REVEAL_MS, END_MS, MAX_PTS, WIN_PTS, EPOCH, BANK,
     newRun, stepGame, answer, pass, next, find, extremes, dayIndex, norm, loose, edits, shareResult, shareSecrets };
 }
 

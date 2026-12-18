@@ -1499,8 +1499,15 @@ if(!HEADLESS){
     const card=document.getElementById('overCard'); card.classList.toggle('win', s.won);
     setText('overTitle', verdict()); setText('oScore', String(s.score));
     setText('oRight', String(s.picks.filter(x => x.p).length)+' of '+PROMPTS); setText('oTime', mmss(s.timeMs));
+    keepB.hidden = !(window.FB_SEED && window.FB_SEED.daily);   // after a practice run, retry already deals a fresh mix
     overO.classList.add('show'); document.getElementById('retryBtn').focus(); }
   document.getElementById('retryBtn').onclick=restart;
+  /* KEEP PLAYING (RARE-2026-12-16-endless part 2): the daily's retry deals the SAME seven prompts, so a player who is done has nothing
+     new to do. This starts a practice run: seven fresh prompts, never today's. Not stored: the next visit opens on today's seven again. */
+  const keepB=document.createElement('button'); keepB.type='button'; keepB.id='fb-keep-btn'; keepB.className='btn'; keepB.hidden=true;
+  keepB.style.cssText='margin:12px 4px 0;background:#f2a03d;color:#1b1530'; keepB.textContent='Keep playing: 7 new prompts';
+  keepB.onclick=function(){ try{ window.FB_SEED.practice(true); }catch(e){} restart(); };
+  document.getElementById('retryBtn').insertAdjacentElement('afterend', keepB);
 
   // ---- HUD (the chassis row is hidden: the score lives in the canvas strip) ----
   const elScore=document.getElementById('score'), elStat1=document.getElementById('stat1');

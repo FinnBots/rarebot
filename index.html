@@ -1250,7 +1250,7 @@ html.fb-swipe #padUL,html.fb-swipe #padUR,html.fb-swipe #padDL,html.fb-swipe #pa
       <h2 id="rulesTitle">HOW TO PLAY</h2>
       <ul class="rules">
         <li><b>Seven prompts</b> a day, the same for everyone &mdash; like &ldquo;Name a dog breed&rdquo;.</li>
-        <li>Type <b>one right answer</b> to each before its <b>25-second</b> clock runs out.</li>
+        <li>Type <b>one right answer</b> to each before its <b>25-second</b> clock runs out. In a practice run the clock waits until you start typing.</li>
         <li>The <b>rarer</b> your answer, the more it scores: the answer everyone thinks of scores about 1, the rarest on our list scores <b>100</b>.</li>
         <li>Wrong? No penalty &mdash; try another before the clock ends. Small typos are fine.</li>
         <li>After each prompt you see how rare your answer was, the answer most people know and the rarest one on our list.</li>
@@ -1391,8 +1391,13 @@ function newRun(dayKey, today){
   const ids = key ? (BANK.days[day] || BANK.cats.slice(0, PROMPTS).map(c => c[0])) : practiceIds(seed, today);
   const rounds = ids.map(catById).filter(Boolean).map(prep);
   return { phase:'play', beat:'', beatT:0, day, seed, rounds, r:0, picks:[], wrong:0, clock:ROUND_MS,
-    timeMs:0, score:0, won:false, msg:'', msgT:0, last:null, lives:1 };
+    timeMs:0, score:0, won:false, msg:'', msgT:0, last:null, lives:1, waits:false, hold:false };
 }
+/* PRACTICE WAITS FOR THE PLAYER (PE-2026-12-18-rarebot): on a phone the 25 s ran while the question was still being read and the keyboard was
+   closed. waits = this run's clock stands still at every prompt until the first letter; hold = standing still now. The browser half turns it on
+   for a FREE PRACTICE run only: today's seven and any paid run count down at once, the same for everyone. */
+function setWaits(s, on){ s.waits=!!on; s.hold=!!on; return s; }
+function typed(s){ if (s.hold && inBoard(s)){ s.hold=false; return true; } return false; }
 function say(s, m, ms){ s.msg=m; s.msgT=ms||1800; }
 const inBoard = s => s.phase==='play' && s.beat==='' && s.r < s.rounds.length;
 const round = s => s.rounds[s.r] || null;
@@ -1432,15 +1437,16 @@ function pass(s){
 /* the most-seen and the rarest answers of a prompt (shown after it) */
 function extremes(R){ const l=R.ans; return { common:l[0] ? l[0].n : '', rare:l.length ? l[l.length-1].n : '' }; }
 function nextRound(s){
-  s.r++; s.clock=ROUND_MS; s.beat='';
+  s.r++; s.clock=ROUND_MS; s.beat=''; s.hold=s.waits;
   if (s.r >= s.rounds.length){ s.won = s.score >= WIN_PTS; s.beat='end'; s.beatT=END_MS; }
 }
 function next(s){ if (s.phase==='play' && s.beat!==''){ s.beatT=0; return { ok:true }; } return { ok:false }; }
 function stepGame(s, dtMs){
   const ev = {};
   if (s.phase!=='play') return ev;
-  s.timeMs += dtMs;
   if (s.msgT>0) s.msgT -= dtMs;
+  if (s.hold && s.beat==='' && s.rounds.length) return ev;   /* practice: nothing runs until the first letter */
+  s.timeMs += dtMs;
   if (s.beat==='reveal'){ s.beatT -= dtMs; if (s.beatT<=0){ nextRound(s); ev.round=true; } return ev; }
   if (s.beat==='end'){ s.beatT -= dtMs; if (s.beatT<=0){ s.phase = s.won ? 'won' : 'dead'; s.beat=''; ev.over=true; } return ev; }
   if (!s.rounds.length){ s.phase='dead'; ev.over=true; return ev; }
@@ -1465,7 +1471,7 @@ const shareSecrets = s => s.rounds.flatMap(R => R.ans.map(a => a.n));
 const HEADLESS = (typeof document === 'undefined');
 if(HEADLESS){
   module.exports = { practiceIds, utcKey, CFG, RUN, PROMPTS, ROUND_MS, REVEAL_MS, END_MS, MAX_PTS, WIN_PTS, EPOCH, BANK,
-    newRun, stepGame, answer, pass, next, find, extremes, dayIndex, norm, loose, edits, shareResult, shareSecrets };
+    newRun, setWaits, typed, stepGame, answer, pass, next, find, extremes, dayIndex, norm, loose, edits, shareResult, shareSecrets };
 }
 
 /* ======================= DOM / RENDER / INPUT (browser) =================== */
@@ -1476,7 +1482,7 @@ if(!HEADLESS){
   const SS=2; cv.width=RUN.w*SS; cv.height=RUN.h*SS; ctx.setTransform(SS,0,0,SS,0,0);
   const reduce=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   /* EVERY fresh run is dealt from today's seed (the seed layer is in <head>) */
-  function freshRun(){ try{ if(window.FB_SEED) window.FB_SEED.reseed(); }catch(e){} return newRun(); }
+  function freshRun(){ try{ if(window.FB_SEED) window.FB_SEED.reseed(); }catch(e){} const r=newRun(); return setWaits(r, r.day<0); }
   let s=freshRun(), active=true, prevPhase='play';
   const ui = { cheer:0, shake:0 };
 
@@ -1581,7 +1587,7 @@ if(!HEADLESS){
     ctx.lineWidth=14; ctx.strokeStyle='#2f2848'; ctx.beginPath(); ctx.arc(cx,cy,r,0,7); ctx.stroke();
     ctx.strokeStyle = f<0.25 ? C.bad : C.gold; ctx.beginPath(); ctx.arc(cx,cy,r,-Math.PI/2,-Math.PI/2+f*Math.PI*2); ctx.stroke();
     heroBot(cx-34, cy-40, 68);
-    ctx.fillStyle='#fff'; ctx.font='34px '+PX; ctx.textAlign='center'; ctx.fillText(String(Math.ceil(s.clock/1000)), cx, cy+r+48);
+    ctx.fillStyle='#fff'; ctx.font='34px '+PX; ctx.textAlign='center'; ctx.fillText(s.hold ? 'TYPE TO START THE CLOCK' : String(Math.ceil(s.clock/1000)), cx, cy+r+48);
   }
   /* the rarity meter: 1 (everyone says it) … 100 (nobody does) */
   function drawMeter(y, p){
@@ -1637,6 +1643,7 @@ if(!HEADLESS){
   cv.addEventListener('pointerdown', e=>{ e.preventDefault(); if (inBeatNow()){ next(s); return; } if (canAct() && inp) inp.focus(); });
   cv.addEventListener('contextmenu', e=>e.preventDefault());
   if (inp){
+    inp.addEventListener('input', ()=>{ if (canAct() && inp.value.trim()) typed(s); });
     inp.addEventListener('keydown', e=>{
       if (e.key==='Enter'){ e.preventDefault(); e.stopPropagation(); if (inBeatNow()){ next(s); return; } if (inp.value.trim()) doAnswer(inp.value); return; }
       if (e.key==='Escape'){ clearInput(); e.stopPropagation(); }
@@ -1654,7 +1661,7 @@ if(!HEADLESS){
   if (bSkip) bSkip.addEventListener('click', ()=>{ if (inBeatNow()){ next(s); return; } doSkip(); });
 
   // ---- engine contract (Paid layer arms/observes a run) ----
-  function startRun(){ s=freshRun(); resetUi(); active=true; prevPhase='play'; rulesO.classList.remove('show'); overO.classList.remove('show'); paidO.classList.remove('show'); }
+  function startRun(){ s=setWaits(freshRun(), false); resetUi(); active=true; prevPhase='play'; rulesO.classList.remove('show'); overO.classList.remove('show'); paidO.classList.remove('show'); }
   function idleForPaid(){ s=freshRun(); resetUi(); active=false; }
   function resumeFree(){ s=freshRun(); resetUi(); active=true; prevPhase='play'; overO.classList.remove('show'); }
   window.RAREBOTEngine = { start:startRun, idle:idleForPaid, resumeFree:resumeFree, state:()=>s, shareResult, shareSecrets };

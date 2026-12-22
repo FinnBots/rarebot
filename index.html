@@ -116,6 +116,18 @@
   .rarepad input:focus{outline:none;border-color:#f2a03d}
   .rarepad .ctl{font-size:14px;letter-spacing:.5px;min-width:84px;height:48px;padding:0 14px;border-radius:999px}
   .rarepad .ctl.go{background:#f2a03d;color:#fff}
+  .rarepad .sugg[hidden]{display:none}
+  .rarepad .sugg{min-height:63px}
+  @media (max-width:560px){ .rarepad .sugg{height:109px;overflow:hidden} .rarepad .sug{max-width:100%;padding:10px 11px;font-size:14px} }
+  .rarepad .suglab{flex:0 0 100%;color:#4a3a30;font:700 14px/1.2 "Plus Jakarta Sans",system-ui,sans-serif;padding-left:4px}
+  html.fb-typing .rarepad .sugg{display:none}
+  /* phone held sideways: everything to tap lives in the gutter right of the board, never over it */
+  @media (orientation:landscape) and (max-height:560px){
+    html:not(.fb-typing) .controls[class].rarepad{left:auto;top:52px;width:calc(50vw - 144px);padding:0 10px 10px 6px;box-sizing:border-box;flex-direction:column;align-items:stretch;justify-content:flex-end;gap:8px}
+    html:not(.fb-typing) .rarepad .row{flex-wrap:wrap}
+    html:not(.fb-typing) .rarepad input{flex:1 0 100%}
+    html:not(.fb-typing) .controls[class].rarepad .ctl{flex:1;min-width:0;min-height:48px;height:48px}
+  }
   /* ===== ORIENTATION-AWARE PLAY AREA (JS adds body.is-portrait / .is-landscape from the canvas aspect) =====
      LANDSCAPE games are width-bound → the 1400px .wrap already grows them; nothing extra needed.
      PORTRAIT games are height-bound → the ONLY way to enlarge the canvas is to reclaim vertical chrome,
@@ -1227,6 +1239,7 @@ html.fb-swipe #padUL,html.fb-swipe #padUR,html.fb-swipe #padDL,html.fb-swipe #pa
     </main>
 
     <div class="controls rarepad" aria-label="Controls">
+      <div class="sugg" id="sugg" aria-label="Easy answers to tap" hidden></div>
       <div class="row">
         <input id="answer" type="text" autocomplete="off" autocorrect="off" autocapitalize="words" spellcheck="false" enterkeyhint="go" placeholder="Type a rare answer…" aria-label="Type your answer">
         <button class="ctl go" id="btnGo" type="button" aria-label="Send this answer">GO</button>
@@ -1434,6 +1447,10 @@ function pass(s){
   if (!inBoard(s)) return { ok:false };
   s.picks.push({ n:'', p:0, typed:'' }); s.last=null; s.beat='reveal'; s.beatT=REVEAL_MS; return { ok:true };
 }
+/* EASY ONES (22 Dec 2026): the prompt's three most-said answers, to TAP, so a free run never opens on an empty box. They are worth the least
+   on the list, so tapping alone can never win (sim-rare.js proves it on every day and prompt); a rarer answer still has to be typed. */
+const EASY_N = 3;
+function easies(R){ return R ? R.ans.slice().sort((x,y) => x.p-y.p).slice(0, EASY_N).map(a => a.n) : []; }
 /* the most-seen and the rarest answers of a prompt (shown after it) */
 function extremes(R){ const l=R.ans; return { common:l[0] ? l[0].n : '', rare:l.length ? l[l.length-1].n : '' }; }
 function nextRound(s){
@@ -1471,7 +1488,7 @@ const shareSecrets = s => s.rounds.flatMap(R => R.ans.map(a => a.n));
 const HEADLESS = (typeof document === 'undefined');
 if(HEADLESS){
   module.exports = { practiceIds, utcKey, CFG, RUN, PROMPTS, ROUND_MS, REVEAL_MS, END_MS, MAX_PTS, WIN_PTS, EPOCH, BANK,
-    newRun, setWaits, typed, stepGame, answer, pass, next, find, extremes, dayIndex, norm, loose, edits, shareResult, shareSecrets };
+    newRun, setWaits, typed, stepGame, answer, pass, next, find, easies, extremes, dayIndex, norm, loose, edits, shareResult, shareSecrets };
 }
 
 /* ======================= DOM / RENDER / INPUT (browser) =================== */
@@ -1484,7 +1501,7 @@ if(!HEADLESS){
   /* EVERY fresh run is dealt from today's seed (the seed layer is in <head>) */
   function freshRun(){ try{ if(window.FB_SEED) window.FB_SEED.reseed(); }catch(e){} return setWaits(newRun(), true); }
   let s=freshRun(), active=true, prevPhase='play';
-  const ui = { cheer:0, shake:0 };
+  const ui = { cheer:0, shake:0, tapped:false };
 
   document.body.classList.add((RUN.w/RUN.h) < 1 ? 'is-portrait' : 'is-landscape');
   function fitCanvas(){ const box=(function(){ /* CONTENT box, not the border box (see the chassis note) */
@@ -1514,6 +1531,19 @@ if(!HEADLESS){
   // ---- the answer box, GO and SKIP ----
   const inp=document.getElementById('answer'), bGo=document.getElementById('btnGo'), bSkip=document.getElementById('btnSkip');
   function clearInput(){ if (inp) inp.value=''; }
+  /* the three easy answers: FREE runs only (a paid run is the same bare box for everyone who pays), gone while the player types */
+  const easyBox=document.getElementById('sugg'); let easyKey='';
+  function listEasy(){ if (!easyBox) return;
+    const on = active && s.waits && inBoard(s) && !(inp && inp.value.trim()), key = on ? s.seed+':'+s.day+':'+s.r : '';
+    easyBox.hidden=!s.waits;   /* its space is kept through a free run, so the board never changes size */
+    if (key===easyKey) return; easyKey=key; easyBox.innerHTML=''; if (!on) return;
+    const l=document.createElement('span'); l.className='suglab'; l.textContent='Easy ones score low. Rarer scores more:'; easyBox.appendChild(l);
+    easies(round(s)).forEach(n=>{ const b=document.createElement('button'); b.type='button'; b.className='sug'; b.textContent=n;
+      b.addEventListener('pointerdown', e=>{ e.preventDefault(); ui.tapped=true; doAnswer(n); });
+      b.addEventListener('click', e=>{ if (e.detail===0){ ui.tapped=true; doAnswer(n); } });   /* keyboard and screen readers */
+      easyBox.appendChild(b); });
+    /* a small phone: an answer that would be cut off is not offered (two always fit) */
+    if (easyBox.clientHeight){ const y=easyBox.getBoundingClientRect().bottom+1; [...easyBox.querySelectorAll('.sug')].forEach(x=>{ if (x.getBoundingClientRect().bottom>y) x.remove(); }); } }
 
   // ---- overlays ----
   const rulesO=document.getElementById('rulesOverlay'), overO=document.getElementById('overOverlay'), paidO=document.getElementById('paidOverlay'), infoBtn=document.getElementById('infoBtn');
@@ -1587,7 +1617,7 @@ if(!HEADLESS){
     ctx.lineWidth=14; ctx.strokeStyle='#2f2848'; ctx.beginPath(); ctx.arc(cx,cy,r,0,7); ctx.stroke();
     ctx.strokeStyle = f<0.25 ? C.bad : C.gold; ctx.beginPath(); ctx.arc(cx,cy,r,-Math.PI/2,-Math.PI/2+f*Math.PI*2); ctx.stroke();
     heroBot(cx-34, cy-40, 68);
-    ctx.fillStyle='#fff'; ctx.font='34px '+PX; ctx.textAlign='center'; ctx.fillText(s.hold ? 'TYPE TO START THE CLOCK' : String(Math.ceil(s.clock/1000)), cx, cy+r+48);
+    ctx.fillStyle='#fff'; ctx.font='34px '+PX; ctx.textAlign='center'; ctx.fillText(s.hold ? 'TAP OR TYPE TO START' : String(Math.ceil(s.clock/1000)), cx, cy+r+48);
   }
   /* the rarity meter: 1 (everyone says it) … 100 (nobody does) */
   function drawMeter(y, p){
@@ -1643,7 +1673,7 @@ if(!HEADLESS){
   cv.addEventListener('pointerdown', e=>{ e.preventDefault(); if (inBeatNow()){ next(s); return; } if (canAct() && inp) inp.focus(); });
   cv.addEventListener('contextmenu', e=>e.preventDefault());
   if (inp){
-    inp.addEventListener('input', ()=>{ if (canAct() && inp.value.trim()) typed(s); });
+    inp.addEventListener('input', ()=>{ ui.tapped=false; if (canAct() && inp.value.trim()) typed(s); });
     inp.addEventListener('keydown', e=>{
       if (e.key==='Enter'){ e.preventDefault(); e.stopPropagation(); if (inBeatNow()){ next(s); return; } if (inp.value.trim()) doAnswer(inp.value); return; }
       if (e.key==='Escape'){ clearInput(); e.stopPropagation(); }
@@ -1679,9 +1709,9 @@ if(!HEADLESS){
       while(acc>=TICK && s.phase==='play' && guard<6){ acc-=TICK; const ev=stepGame(s,TICK);
         if(ev.timeUp) blip(200,0.2); guard++; }
     } else { acc=0; }
-    if (s.beat!==wasBeat){ if (s.beat==='' && inp && inBoard(s)) inp.focus({ preventScroll:true }); wasBeat=s.beat; }
+    if (s.beat!==wasBeat){ if (s.beat==='' && inp && inBoard(s) && !ui.tapped) inp.focus({ preventScroll:true });   /* a player who taps never gets the keyboard over the board */ wasBeat=s.beat; }
     if(s.phase!=='play' && prevPhase==='play' && (s.phase==='dead'||s.phase==='won')) endRun();
-    prevPhase=s.phase; syncHUD(); draw(); requestAnimationFrame(frame);
+    prevPhase=s.phase; listEasy(); syncHUD(); draw(); requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
 })();
@@ -3517,7 +3547,7 @@ var FB_FAMILY_CODEC = (function(){
   }catch(e){ /* stickiness must never break a game */ }
 })();
 </script>
-<script id="fb-coach" data-fb-goal="Name the rarest right answer you can" data-fb-touch="Type an answer and tap GO" data-fb-keys="Type an answer, Enter to submit">
+<script id="fb-coach" data-fb-goal="Name the rarest right answer you can" data-fb-touch="Tap an easy answer, or type a rarer one" data-fb-keys="Click an easy answer, or type a rarer one">
 /* FinnBots COACH LAYER — the first 30 seconds (brief 1, 2026-10-27).
    Founder: "First 30 seconds of each of the six: starts instantly, the goal is obvious without reading, the first
    death/win feels good." Before this, a first-time player landed on a 115-193 word How to play card and had to read

@@ -1331,7 +1331,7 @@ html.fb-swipe #padUL,html.fb-swipe #padUR,html.fb-swipe #padDL,html.fb-swipe #pa
 "use strict";
 /* ==========================================================================
    RAREBOT — FinnBots.  ENGINE (Free gameplay).
-   The daily rare-answer trivia. Seven prompts a day,
+   The daily rare-answer trivia. Seven prompts a day, the same for everyone,
    25 seconds each. Type ONE right answer to each: the rarer it is, the more it
    scores (1-100). A wrong answer costs nothing but time — try again before the
    clock runs out. Rules and the score: BRIEF-rarebot.md.
@@ -1548,11 +1548,12 @@ if(!HEADLESS){
 
   // ---- the answer box, GO and SKIP ----
   const inp=document.getElementById('answer'), bGo=document.getElementById('btnGo'), bSkip=document.getElementById('btnSkip');
-  function clearInput(){ if (inp) inp.value=''; }
-  /* the three easy answers: FREE runs only (a paid run is the same bare box for everyone who pays), gone while the player types */
+  function clearInput(){ ui.missed=false; if (inp) inp.value=''; }
+  /* the three easy answers: FREE runs only (a paid run is the same bare box for everyone who pays), gone while the player types and BACK the
+     moment a guess is wrong (25 Dec 2026: the wrong word stayed in the box, so they never came back; 0 of 5 phone players had finished) */
   const easyBox=document.getElementById('sugg'); let easyKey='';
   function listEasy(){ if (!easyBox) return;
-    const on = active && s.waits && inBoard(s) && !(inp && inp.value.trim()), key = on ? s.seed+':'+s.day+':'+s.r : '';
+    const on = active && s.waits && inBoard(s) && (ui.missed || !(inp && inp.value.trim())), key = on ? s.seed+':'+s.day+':'+s.r : '';
     easyBox.hidden=!s.waits;   /* its space is kept through a free run, so the board never changes size */
     if (key===easyKey) return; easyKey=key; easyBox.innerHTML=''; if (!on) return;
     const l=document.createElement('span'); l.className='suglab'; l.textContent='Easy ones score low. Rarer scores more:'; easyBox.appendChild(l);
@@ -1684,14 +1685,14 @@ if(!HEADLESS){
     return active && s.phase==='play' && s.beat!=='' && s.beatT < full-600 && !rulesO.classList.contains('show'); }
   function doAnswer(text){ if (!canAct()) return;
     const r=answer(s, text);
-    if (r.err){ blip(160,0.08); ui.shake=r.wrong ? 260 : 0; say(s, r.err, 1600); if (r.wrong && inp) inp.select(); return; }
+    if (r.err){ blip(160,0.08); ui.shake=r.wrong ? 260 : 0; say(s, r.err, 1600); if (r.wrong){ ui.missed=true; if (inp) inp.select(); } return; }
     if (r.points>=67){ blip(990,0.4); ui.cheer=900; } else if (r.points>=34){ blip(760,0.25); ui.cheer=500; } else blip(520,0.12);
     clearInput(); }
   function doSkip(){ if (!canAct()) return; pass(s); blip(200,0.1); clearInput(); }
   cv.addEventListener('pointerdown', e=>{ e.preventDefault(); if (inBeatNow()){ next(s); return; } if (canAct() && inp) inp.focus(); });
   cv.addEventListener('contextmenu', e=>e.preventDefault());
   if (inp){
-    inp.addEventListener('input', ()=>{ ui.tapped=false; if (canAct() && inp.value.trim()) typed(s); });
+    inp.addEventListener('input', ()=>{ ui.tapped=false; ui.missed=false; if (canAct() && inp.value.trim()) typed(s); });
     inp.addEventListener('keydown', e=>{
       if (e.key==='Enter'){ e.preventDefault(); e.stopPropagation(); if (inBeatNow()){ next(s); return; } if (inp.value.trim()) doAnswer(inp.value); return; }
       if (e.key==='Escape'){ clearInput(); e.stopPropagation(); }

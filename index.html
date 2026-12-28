@@ -1659,7 +1659,7 @@ if(!HEADLESS){
     ctx.lineWidth=14; ctx.strokeStyle='#2f2848'; ctx.beginPath(); ctx.arc(cx,cy,r,0,7); ctx.stroke();
     ctx.strokeStyle = f<0.25 ? C.bad : C.gold; ctx.beginPath(); ctx.arc(cx,cy,r,-Math.PI/2,-Math.PI/2+f*Math.PI*2); ctx.stroke();
     heroBot(cx-34, cy-40, 68);
-    ctx.fillStyle='#fff'; ctx.font='34px '+PX; ctx.textAlign='center'; ctx.fillText(s.hold ? 'TAP OR TYPE TO START' : String(Math.ceil(s.clock/1000)), cx, cy+r+48);
+    ctx.fillStyle='#fff'; ctx.font='34px '+PX; ctx.textAlign='center'; ctx.fillText(s.hold ? 'TAP AN ANSWER TO START' : String(Math.ceil(s.clock/1000)), cx, cy+r+48);
   }
   /* the rarity meter: 1 (everyone says it) … 100 (nobody does) */
   function drawMeter(y, p){
@@ -1712,7 +1712,12 @@ if(!HEADLESS){
     if (r.points>=67){ blip(990,0.4); ui.cheer=900; } else if (r.points>=34){ blip(760,0.25); ui.cheer=500; } else blip(520,0.12);
     clearInput(); }
   function doSkip(){ if (!canAct()) return; pass(s); blip(200,0.1); clearInput(); }
-  cv.addEventListener('pointerdown', e=>{ e.preventDefault(); if (inBeatNow()){ next(s); return; } if (canAct() && inp) inp.focus(); });
+  /* A TAP ON THE BOARD (28 Dec 2026): it looked like nothing had happened, or opened the phone's keyboard over the answers. Now the answers to
+     tap hop, one after another, and a touch never opens the keyboard while there are some. It picks nothing for the player. */
+  function showPicks(){ const L=easyBox ? [...easyBox.querySelectorAll('.sug')].filter(b=>b.offsetWidth) : []; if (!L.length) return false;
+    if (!reduce) L.forEach((b,i)=>{ if (b.animate) b.animate([{ transform:'none' },{ transform:'translateY(-9px) scale(1.06)' },{ transform:'none' }], { duration:380, delay:i*110, easing:'ease-out' }); });
+    say(s, "Tap an answer below, or type a rarer one!", 2600); return true; }
+  cv.addEventListener('pointerdown', e=>{ e.preventDefault(); if (inBeatNow()){ next(s); return; } if (!canAct()) return; const p=showPicks(); if (inp && !(p && e.pointerType==='touch')) inp.focus(); });
   cv.addEventListener('contextmenu', e=>e.preventDefault());
   if (inp){
     inp.addEventListener('input', ()=>{ ui.tapped=false; ui.missed=false; if (canAct() && inp.value.trim()) typed(s); });
